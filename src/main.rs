@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::env;
 use std::error::Error;
 use std::iter::Peekable;
+use std::rc::Rc;
 use std::vec::IntoIter;
 
 #[derive(Clone)]
@@ -11,11 +12,12 @@ struct LispFn<'a> {
 }
 #[derive(Clone)]
 enum Func<'a> {
-    Builtin(fn(&mut Expr<'a>,&mut FuncTable<'a>,&mut VarTable<'a>)->Result<(),&'a str>),
-    Defined(LispFn<'a>),
+    Special(fn(&[Expr<'a>],&mut FuncTable<'a>, &VarTable<'a>) -> Result<Value<'a>,String>),
+    Builtin(fn(&[Value<'a>],&mut FuncTable<'a>, &VarTable<'a>) -> Result<Value<'a>,String>),
+    Defined(Rc<LispFn<'a>>),
 }
-type FuncTable<'a> = HashMap<&'a str,Func<'a>>;
-type VarTable<'a> = HashMap<&'a str, Expr<'a>>;
+type FuncTable<'a> = HashMap<&'a str, Func<'a>>;
+type VarTable<'a> = HashMap<&'a str, Value<'a>>;
 
 #[derive(Debug)]
 enum Token<'a> {
@@ -78,7 +80,75 @@ enum Expr<'a> {
     Symbol(&'a str),
     List(Vec<Expr<'a>>),
 }
-
+#[derive(Clone,PartialEq,Eq,Debug)]
+enum Value<'a> {
+    Number(i64),
+    String(&'a str),
+    Symbol(&'a str),
+    List(Rc<Vec<Value<'a>>>),
+}
+fn eval_batch<'a>(
+    exprs: &[Expr<'a>],
+    func_table: &mut FuncTable<'a>,
+    var_table: &VarTable<'a>,
+) -> Result<Vec<Value<'a>>,String> {
+    exprs
+        .iter()
+        .map(|e| eval(e, func_table, var_table))
+        .collect()
+}
+fn eval<'a>(
+    expr: &Expr<'a>,
+    func_table: &mut FuncTable<'a>,
+    var_table: &VarTable<'a>,
+) -> Result<Value<'a>,String>{
+    match expr {
+        Expr::Number(n) => Ok(Value::Number(*n)),
+        Expr::String(s) => Ok(Value::String(s)),
+        Expr::Symbol(name) => {
+            if let Some(v) = var_table.get(name).cloned() {
+                Ok(v)
+            } else {
+                Err(format!("var not found in this scope: `{name}`").to_string())
+            }
+        },
+        Expr::List(list) => {
+            let Some((head,args)) = list.split_first() else {
+                return Ok(Value::List(Rc::new(eval_batch(list, func_table, var_table)?)));
+            };
+            let func_name = match head {
+                Expr::Symbol(s) => *s,
+                other => match eval(other, func_table, var_table)? {
+                    Value::Symbol(s) => s,
+                    _ => return Err("head not a function".to_string()),
+                },
+            };
+            let func = func_table
+                .get(func_name)
+                .cloned()
+                .ok_or_else(|| format!("unkown func name `{func_name}`"))?;
+            match func {
+                Func::Special(sf) => sf(args, func_table, var_table),
+                Func::Builtin(bf) => bf(&eval_batch(args, func_table, var_table)?, func_table, var_table),
+                Func::Defined(df) => {
+                    if df.args.len() != args.len() {
+                        return Err(format!(
+                            "expect {} args, but found {}",
+                            df.args.len(),
+                            args.len()
+                        ));
+                    }
+                    let args = eval_batch(args, func_table, var_table)?;
+                    let mut local_var = VarTable::new();
+                    for (name, val) in df.args.iter().zip(args) {
+                        local_var.insert(*name, val);
+                    }
+                    eval(&df.body, func_table, &local_var)
+                }
+            }
+        },
+    }
+}
 fn parse_exp<'a>(tokens: &mut Peekable<IntoIter<Token<'a>>>) -> Result<Expr<'a>,&'a str> {
     match tokens.next() {
         Some(Token::Number(n)) => Ok(Expr::Number(n)),
@@ -113,190 +183,113 @@ fn parse<'a>(tokens: Vec<Token<'a>>) -> Result<Vec<Expr<'a>>, &'a str> {
     Ok(exprs)
 }
 
-fn defun<'a>(expr: &mut Expr<'a>, func_table: &mut FuncTable<'a>, var_table: &mut VarTable<'a>) -> Result<(),&'a str>{
-    if let Expr::List(list) = expr {
-        if list.len() != 4 {
-            return Err("invalid arg count");
-        }
-        let mut func = LispFn {
-            args: Vec::new(),
-            body: list[3].clone(), 
-        };
-        if let Expr::List(args) = &list[2] {
-            for arg in args {
-                if let Expr::Symbol(def) = arg {
-                    func.args.push(def);
-                } else {
-                    return Err("wrong arg defination");
-                }
-            }
-            if let Expr::Symbol(name) = &list[1] {
-                func_table.insert(name, Func::Defined(func));
-                Ok(())
-            } else {
-                Err("func name not found")
-            }
-        } else {
-            Err("wrong arg defination")
-        }
-    } else {
-        Err("failed to call")
-    }
-}
-
-fn quote<'a>(expr: &mut Expr<'a>, func_table: &mut FuncTable<'a>, var_table: &mut VarTable<'a>) -> Result<(),&'a str>{
-    if let Expr::List(list) = expr {
-        if list.len() == 1 {
-            *expr = Expr::List(Vec::new());
-        } else {
-            *expr = list[1].clone();
-        }
-        Ok(())
-    } else {
-        Err("failed call quote")
-    }
-}
-fn eq<'a>(expr: &mut Expr<'a>, func_table: &mut FuncTable<'a>, var_table: &mut VarTable<'a>) -> Result<(),&'a str> {
-    if let Expr::List(list) = expr {
-        if list.len() <=1 {
-            *list = vec![Expr::Number(1)];
-            return Ok(())
-        }
-        eval(&mut list[1], func_table, var_table)?;
-        for i in 2..list.len() {
-            eval(&mut list[i], func_table, var_table)?;
-            if list[i]!=list[1] {
-                *list = Vec::new();
-                return Ok(())
-            }
-        }
-        *list = vec![Expr::Number(1)];
-        Ok(())
-    } else {
-        Err("call eq failed: not a list")
-    }
-}
-
-fn func_if<'a>(expr: &mut Expr<'a>, func_table: &mut FuncTable<'a>, var_table: &mut VarTable<'a>) -> Result<(),&'a str>{
-    if let Expr::List(list) = expr {
-        if list.len() != 4 {
-            return Err("uncorrect arg count");
-        }
-        eval(&mut list[1],func_table,var_table)?;
-        if list[1] != Expr::List(Vec::new()) {
-            eval(&mut list[2], func_table, var_table)?;
-            *expr = list[2].clone();
-        } else {
-            eval(&mut list[3], func_table, var_table)?;
-            *expr = list[3].clone();
-        }
-        Ok(())
-    } else {
-        Err("call if faile: not a list")
-    }
-}
-fn plus<'a>(expr: &mut Expr<'a>, func_table: &mut FuncTable<'a>, var_table: &mut VarTable<'a>) -> Result<(),&'a str>{
-    if let Expr::List(list) = expr {
-        let mut res = 0;
-        for i in 1..list.len() {
-            eval(&mut list[i], func_table, var_table)?;
-            if let Expr::Number(n) = list[i] {
-                res+=n;
-            }
-        }
-        *expr = Expr::Number(res);
-        Ok(())
-    } else {
-        Err("call if faile: not a list")
-    }
-}
-fn minus<'a>(expr: &mut Expr<'a>, func_table: &mut FuncTable<'a>, var_table: &mut VarTable<'a>) -> Result<(),&'a str>{
-    if let Expr::List(list) = expr {
-        let mut res = 0;
-        for i in 1..list.len() {
-            eval(&mut list[i], func_table, var_table)?;
-            if let Expr::Number(n) = list[i] {
-                res-=n;
-            }
-        }
-        *expr = Expr::Number(res);
-        Ok(())
-    } else {
-        Err("call if faile: not a list")
-    }
-}
-fn eval<'a>(
-    expr: &mut Expr<'a>, 
-    func_table: &mut FuncTable<'a>, 
-    var_table: &mut VarTable<'a>,
-) -> Result<(),&'a str> {
-    match expr { Expr::Symbol(s) => { if let Some(val) = var_table.get(*s) {
-                *expr = val.clone();
-            }
-            Ok(())
-        },
+fn calc<'a>(expr: &Expr<'a>) -> Value<'a> {
+    match expr {
+        Expr::Number(n) => Value::Number(*n),
+        Expr::String(s) => Value::String(s),
+        Expr::Symbol(s) => Value::Symbol(s),
         Expr::List(list) => {
-            match list.first_mut() {
-                None => return Ok(()),
-                Some(Expr::Symbol(_)) => {}
-                Some(head) => eval(head, func_table, var_table)?,
-            }
-            let Some(Expr::Symbol(s)) = list.first() else {
-                return Ok(());
-            };
-            let s = *s;
-            let Some(func) = func_table.get(s).cloned() else {
-                // if let Some(var) = var_table.get(s).cloned() {
-                //
-                // }
-                return Ok(());
-            };
-            match func {
-                Func::Defined(f) => {
-                    if list.len() != f.args.len() + 1 {
-                        return Err("invalid arg count");
-                    }
-                    for arg in list.iter_mut().skip(1) {
-                        eval(arg, func_table, var_table)?;
-                    }
-                    for i in 0..f.args.len() {
-                        var_table.insert(f.args[i], list[i+1].clone());
-                    }
-                    let mut res = f.body.clone();
-                    eval(&mut res, func_table, var_table)?;
-                    for i in 0..f.args.len() {
-                        var_table.remove(f.args[i]);
-                    }
-                    *expr = res;
-                    Ok(())
-                },
-                Func::Builtin(f) => f(expr, func_table, var_table),
-            }
-        },
-        _ => Ok(()),
+            let items = list.iter().map(calc).collect();
+            Value::List(Rc::new(items))
+        }
     }
+}
+fn defun<'a>(exprs: &[Expr<'a>], func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Value<'a>,String>{
+    let [name_expr, args_expr, body] = exprs else {
+        return Err(format!("defun expects 3 arguments, found {}", exprs.len()));
+    };
+    let Expr::Symbol(name) = *name_expr else {
+        return Err("defun expects a symbol as function name".to_string());
+    };
+
+    let Expr::List(args) = args_expr else {
+        return Err("defun expects a parameter list".to_string());
+    };
+
+    let mut arg_names = Vec::with_capacity(args.len());
+    for arg in args {
+        match *arg {
+            Expr::Symbol(s) => arg_names.push(s),
+            _ => return Err("defun parameter must be a symbol".to_string()),
+        }
+    }
+    func_table.insert(
+        name,
+        Func::Defined(Rc::new(LispFn {
+            args: arg_names,
+            body: body.clone(),
+        })),
+    );
+    Ok(Value::Symbol(name))
+}
+
+fn quote<'a>(exprs: &[Expr<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Value<'a>,String>{
+    let [target] = exprs else {
+        return Err(format!("quote expects 1 argument, found {}", exprs.len()));
+    };
+    Ok(calc(target))
+}
+impl<'a> Value<'a> {
+    fn nil() -> Value<'a> {
+        Value::List(Rc::new(Vec::new()))
+    } 
+} 
+fn eq<'a>(args: &[Value<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Value<'a>,String> {
+    let Some((head,left)) = args.split_first() else {
+        return Err("".to_string());
+    };
+    for e in left {
+        if head != e {
+            return Ok(Value::nil());
+        }
+    }
+    Ok(Value::Symbol("true"))
+}
+
+fn func_if<'a>(exprs: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Value<'a>,String>{
+    let [cond, tb, fb] = exprs else {
+        return Err("this is not a if expression".to_string());
+    };
+    if eval(cond, func_table, var_table)? != Value::nil() {
+        eval(tb, func_table, var_table)
+    } else {
+        eval(fb, func_table, var_table)
+    }
+}
+fn plus<'a>(args: &[Value<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Value<'a>,String>{
+    let mut res = 0;
+    for arg in args {
+        let Value::Number(n) = arg else {
+            return Err("plus needs numbers".to_string());
+        };
+        res += n;
+    }
+    Ok(Value::Number(res))
+}
+fn minus<'a>(args: &[Value<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Value<'a>,String>{
+    let mut res = 0;
+    for arg in args {
+        let Value::Number(n) = arg else {
+            return Err("plus needs numbers".to_string());
+        };
+        res -= n;
+    }
+    Ok(Value::Number(res))
 }
 fn main() -> Result<(),Box<dyn Error>>{
     let source = env::args().nth(1).expect("need lisp source");
     let tokens = tokenize(&source);
-    let mut exprs = parse(tokens)?;
+    let exprs = parse(tokens)?;
     let mut func_table = FuncTable::new();
-    let mut var_table = VarTable::new();
-    func_table.insert("if", Func::Builtin(func_if));
+    let var_table = VarTable::new();
+    func_table.insert("if", Func::Special(func_if));
     func_table.insert("eq", Func::Builtin(eq));
-    func_table.insert("defun", Func::Builtin(defun));
-    func_table.insert("quote", Func::Builtin(quote));
+    func_table.insert("defun", Func::Special(defun));
+    func_table.insert("quote", Func::Special(quote));
     func_table.insert("+", Func::Builtin(plus));
     func_table.insert("-", Func::Builtin(minus));
-    for expr in &mut exprs {
-        eval(expr, &mut func_table, &mut var_table)?;
-    }
-    for expr in exprs {
-        match expr {
-            Expr::Number(n) => println!("{n}"),
-            Expr::String(s) => println!("{s}"),
-            _ => {}
-        }
+    for v in eval_batch(&exprs, &mut func_table, &var_table)? {
+        println!("{:?}", v);
     }
     Ok(())
 }
