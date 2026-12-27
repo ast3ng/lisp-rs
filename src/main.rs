@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::env;
+use std::{env, fs};
 use std::error::Error;
 use std::iter::Peekable;
 use std::rc::Rc;
@@ -228,7 +228,7 @@ fn eq<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTabl
 }
 
 fn func_if<'a>(exprs: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
-    let exprs = eval_batch(exprs,func_table,var_table)?;
+    // let exprs = eval_batch(exprs,func_table,var_table)?;
     let [ref cond,ref tb,ref fb] = exprs[..] else {
         return Err("this is not a if expression".to_string());
     };
@@ -290,8 +290,9 @@ fn cons<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTa
     Ok(Expr::List(Rc::new(list)))
 }
 fn main() -> Result<(),Box<dyn Error>>{
-    let source = env::args().nth(1).expect("need lisp source");
-    let tokens = tokenize(&source);
+    let path = env::args().nth(1).expect("need lisp source");
+    let code = fs::read_to_string(path)?;
+    let tokens = tokenize(&code);
     let exprs = parse(tokens)?;
     let mut func_table = FuncTable::new();
     let var_table = VarTable::new();
