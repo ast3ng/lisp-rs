@@ -309,6 +309,9 @@ fn print<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarT
     print_expr(e);
     Ok(Expr::nil())
 }
+fn eval_func<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+    Ok(Expr::List(Rc::new(eval_batch(args, func_table, var_table)?)))
+}
 fn run<'a>(code: &'a str) -> Result<Vec<Expr<'a>>,String> {
     let tokens = tokenize(code);
     let exprs = parse(tokens)?;
@@ -324,6 +327,7 @@ fn run<'a>(code: &'a str) -> Result<Vec<Expr<'a>>,String> {
     func_table.insert("cdr", Func::Builtin(cdr));
     func_table.insert("cons", Func::Builtin(cons));
     func_table.insert("print", Func::Builtin(print));
+    func_table.insert("eval", Func::Builtin(eval_func));
     eval_batch(&exprs, &mut func_table, &var_table)
 }
 fn main() -> Result<(),Box<dyn Error>>{
