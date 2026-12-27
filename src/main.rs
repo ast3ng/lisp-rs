@@ -119,7 +119,7 @@ fn eval<'a>(
                 .cloned()
                 .ok_or_else(|| format!("unkown func name `{func_name}`"))?;
             match func {
-                Func::Builtin(bf) => bf(&eval_batch(args, func_table, var_table)?, func_table, var_table),
+                Func::Builtin(bf) => bf(args, func_table, var_table),
                 Func::Defined(df) => {
                     if df.args.len() != args.len() {
                         return Err(format!(
@@ -214,7 +214,8 @@ impl<'a> Expr<'a> {
         Expr::List(Rc::new(Vec::new()))
     } 
 } 
-fn eq<'a>(args: &[Expr<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Expr<'a>,String> {
+fn eq<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String> {
+    let args = eval_batch(args, func_table, var_table)?;
     let Some((head,left)) = args.split_first() else {
         return Err("".to_string());
     };
@@ -227,16 +228,18 @@ fn eq<'a>(args: &[Expr<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTa
 }
 
 fn func_if<'a>(exprs: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
-    let [cond, tb, fb] = exprs else {
+    let exprs = eval_batch(exprs,func_table,var_table)?;
+    let [ref cond,ref tb,ref fb] = exprs[..] else {
         return Err("this is not a if expression".to_string());
     };
-    if eval(cond, func_table, var_table)? != Expr::nil() {
-        eval(tb, func_table, var_table)
+    if eval(&cond, func_table, var_table)? != Expr::nil() {
+        eval(&tb, func_table, var_table)
     } else {
-        eval(fb, func_table, var_table)
+        eval(&fb, func_table, var_table)
     }
 }
-fn plus<'a>(args: &[Expr<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+fn plus<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+    let args = eval_batch(args,func_table,var_table)?;
     let mut res = 0;
     for arg in args {
         let Expr::Number(n) = arg else {
@@ -246,7 +249,8 @@ fn plus<'a>(args: &[Expr<'a>], _func_table: &mut FuncTable<'a>, _var_table: &Var
     }
     Ok(Expr::Number(res))
 }
-fn minus<'a>(args: &[Expr<'a>], _func_table: &mut FuncTable<'a>, _var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+fn minus<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+    let args = eval_batch(args,func_table,var_table)?;
     let mut res = 0;
     for arg in args {
         let Expr::Number(n) = arg else {
