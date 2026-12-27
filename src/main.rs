@@ -309,10 +309,8 @@ fn print<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarT
     print_expr(e);
     Ok(Expr::nil())
 }
-fn main() -> Result<(),Box<dyn Error>>{
-    let path = env::args().nth(1).expect("need lisp source");
-    let code = fs::read_to_string(path)?;
-    let tokens = tokenize(&code);
+fn run<'a>(code: &'a str) -> Result<Vec<Expr<'a>>,String> {
+    let tokens = tokenize(code);
     let exprs = parse(tokens)?;
     let mut func_table = FuncTable::new();
     let var_table = VarTable::new();
@@ -326,8 +324,37 @@ fn main() -> Result<(),Box<dyn Error>>{
     func_table.insert("cdr", Func::Builtin(cdr));
     func_table.insert("cons", Func::Builtin(cons));
     func_table.insert("print", Func::Builtin(print));
-    for v in eval_batch(&exprs, &mut func_table, &var_table)? {
-        println!("{:?}", v);
-    }
+    eval_batch(&exprs, &mut func_table, &var_table)
+}
+fn main() -> Result<(),Box<dyn Error>>{
+    let path = env::args().nth(1).expect("need lisp source");
+    let code = fs::read_to_string(path)?;
+    run(&code)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::assert_matches;
+    use super::{Expr, run};
+    #[test]
+    fn plus(){
+        assert_eq!(run("(+ 1 2)"), Ok(vec![Expr::Number(3)]));
+        assert_eq!(run("(+ 1)"), Ok(vec![Expr::Number(1)]));
+        assert_eq!(run("(+ 1 2 3)"), Ok(vec![Expr::Number(6)]));
+        assert_eq!(run("(+)"), Ok(vec![Expr::Number(0)]));
+
+        assert_matches!(run("(+ 1 -1)"), Err(_));
+        assert_matches!(run("(+ \"a\")"), Err(_));
+    }
+    #[test]
+    fn minus(){
+        assert_eq!(run("(- 1 2)"), Ok(vec![Expr::Number(-3)]));
+        assert_eq!(run("(- 1)"), Ok(vec![Expr::Number(-1)]));
+        assert_eq!(run("(- 1 2 3)"), Ok(vec![Expr::Number(-6)]));
+        assert_eq!(run("(-)"), Ok(vec![Expr::Number(0)]));
+
+        assert_matches!(run("(- 1 -1)"), Err(_));
+        assert_matches!(run("(- \"a\")"), Err(_));
+    }
 }
