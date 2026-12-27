@@ -289,6 +289,26 @@ fn cons<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTa
     list.insert(0, el);
     Ok(Expr::List(Rc::new(list)))
 }
+fn print_expr<'a>(expr: &Expr<'a>) {
+    match expr {
+        Expr::Number(n) => println!("{}",n),
+        Expr::String(s) => println!("\"{s}\""),
+        Expr::Symbol(s) => println!("{}",s),
+        Expr::List(list) => {
+            for e in list.iter() {
+                print_expr(e);
+            }
+        }
+    }
+}
+fn print<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+    let args = eval_batch(args, func_table, var_table)?;
+    let Some(e) = args.first() else {
+        return Err("needs 1 arg".to_string());
+    };
+    print_expr(e);
+    Ok(Expr::nil())
+}
 fn main() -> Result<(),Box<dyn Error>>{
     let path = env::args().nth(1).expect("need lisp source");
     let code = fs::read_to_string(path)?;
@@ -305,6 +325,7 @@ fn main() -> Result<(),Box<dyn Error>>{
     func_table.insert("car", Func::Builtin(car));
     func_table.insert("cdr", Func::Builtin(cdr));
     func_table.insert("cons", Func::Builtin(cons));
+    func_table.insert("print", Func::Builtin(print));
     for v in eval_batch(&exprs, &mut func_table, &var_table)? {
         println!("{:?}", v);
     }
