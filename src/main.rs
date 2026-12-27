@@ -34,6 +34,13 @@ fn tokenize(source: &'_ str) -> Vec<Token<'_>> {
     while let Some((i,ch)) = chars.next() {
         // println!("proccessing {ch}");
         match ch {
+            ';' => {
+                for (_,c) in chars.by_ref() {
+                    if c=='\n' {
+                        break;
+                    }
+                }
+            },
             '(' => tokens.push(Token::LeftParen),
             '\'' => tokens.push(Token::Quote),
             ')' => tokens.push(Token::RightParen),
