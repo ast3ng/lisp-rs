@@ -232,10 +232,10 @@ fn func_if<'a>(exprs: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &V
     let [ref cond,ref tb,ref fb] = exprs[..] else {
         return Err("this is not a if expression".to_string());
     };
-    if eval(&cond, func_table, var_table)? != Expr::nil() {
-        eval(&tb, func_table, var_table)
+    if eval(cond, func_table, var_table)? != Expr::nil() {
+        eval(tb, func_table, var_table)
     } else {
-        eval(&fb, func_table, var_table)
+        eval(fb, func_table, var_table)
     }
 }
 fn plus<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
@@ -260,6 +260,35 @@ fn minus<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarT
     }
     Ok(Expr::Number(res))
 }
+fn car<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+    let args = eval_batch(args, func_table, var_table)?;
+    let Some(Expr::List(list)) = args.into_iter().next() else {
+        return Err("need list arg".to_string());
+    };
+    let Some(head) = list.first() else {
+        return Err("empty list".to_string());
+    };
+    Ok(head.clone())
+}
+fn cdr<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+    let args = eval_batch(args, func_table, var_table)?;
+    let Some(Expr::List(list)) = args.into_iter().next() else {
+        return Err("need list arg".to_string());
+    };
+    let Some((_,tail)) = list.split_first() else {
+        return Err("empty list".to_string());
+    };
+    Ok(Expr::List(Rc::new(tail.iter().map(Clone::clone).collect())))
+}
+fn cons<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
+    let args = eval_batch(args, func_table, var_table)?;
+    let Ok([el,Expr::List(list)]) = <[_;2]>::try_from(args) else {
+        return Err("need 2 args".to_string());
+    };
+    let mut list = list.as_ref().clone();
+    list.insert(0, el);
+    Ok(Expr::List(Rc::new(list)))
+}
 fn main() -> Result<(),Box<dyn Error>>{
     let source = env::args().nth(1).expect("need lisp source");
     let tokens = tokenize(&source);
@@ -272,6 +301,9 @@ fn main() -> Result<(),Box<dyn Error>>{
     func_table.insert("quote", Func::Builtin(quote));
     func_table.insert("+", Func::Builtin(plus));
     func_table.insert("-", Func::Builtin(minus));
+    func_table.insert("car", Func::Builtin(car));
+    func_table.insert("cdr", Func::Builtin(cdr));
+    func_table.insert("cons", Func::Builtin(cons));
     for v in eval_batch(&exprs, &mut func_table, &var_table)? {
         println!("{:?}", v);
     }
