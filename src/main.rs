@@ -317,7 +317,11 @@ fn print<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarT
     Ok(Expr::nil())
 }
 fn eval_func<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
-    Ok(Expr::List(Rc::new(eval_batch(args, func_table, var_table)?)))
+    if args.is_empty() {
+        return Err("needs 1 arg".to_string());
+    }
+    let args = eval_batch(args, func_table, var_table)?;
+    eval(&args[0], func_table, var_table)
 }
 fn run<'a>(code: &'a str) -> Result<Vec<Expr<'a>>,String> {
     let tokens = tokenize(code);
