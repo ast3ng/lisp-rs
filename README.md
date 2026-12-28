@@ -44,7 +44,7 @@
 ; `if` if cond is true, will eval the first branch, else 
 ; will eval the second branch
 (if () 1 0) ; 0
-(if (1) 1 0) ; 1 
+(if '(1) 1 0) ; 1 
 
 ; `defun` revices a symbol whitch is this function's name,
 ; a list of symbols whitch is parameter list, then the 
@@ -75,7 +75,7 @@ recursion
 (print (mul 2 3)) ; 6
 ```
 
-suspicious applicative
+suspicious functor
 ```lisp
 (defun echo (x) x)
 (defun apply (f a)
