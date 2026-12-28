@@ -372,4 +372,11 @@ mod tests {
         assert_matches!(run("(- 1 -1)"), Err(_));
         assert_matches!(run("(- \"a\")"), Err(_));
     }
+    #[test]
+    fn defun(){
+        assert_eq!(run("(defun plus3 (x) (+ x 3)) (plus3 3)"), Ok(vec![Expr::Symbol("plus3"),Expr::Number(6)]));
+        assert_eq!(run("(defun three () 3) (three)"), Ok(vec![Expr::Symbol("three"),Expr::Number(3)]));
+
+        //todo more
+    }
 }
