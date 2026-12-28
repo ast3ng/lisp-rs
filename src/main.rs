@@ -298,13 +298,15 @@ fn cons<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTa
 }
 fn print_expr<'a>(expr: &Expr<'a>) {
     match expr {
-        Expr::Number(n) => println!("{}",n),
-        Expr::String(s) => println!("\"{s}\""),
-        Expr::Symbol(s) => println!("{}",s),
+        Expr::Number(n) => print!("{},",n),
+        Expr::String(s) => print!("\"{s},\""),
+        Expr::Symbol(s) => print!("{},",s),
         Expr::List(list) => {
+            print!("[");
             for e in list.iter() {
                 print_expr(e);
             }
+            print!("]");
         }
     }
 }
@@ -314,6 +316,7 @@ fn print<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarT
         return Err("needs 1 arg".to_string());
     };
     print_expr(e);
+    println!();
     Ok(Expr::nil())
 }
 fn eval_func<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTable<'a>) -> Result<Expr<'a>,String>{
