@@ -299,7 +299,7 @@ fn cons<'a>(args: &[Expr<'a>], func_table: &mut FuncTable<'a>, var_table: &VarTa
 fn print_expr<'a>(expr: &Expr<'a>) {
     match expr {
         Expr::Number(n) => print!("{},",n),
-        Expr::String(s) => print!("\"{s},\""),
+        Expr::String(s) => print!("\"{s}\","),
         Expr::Symbol(s) => print!("{},",s),
         Expr::List(list) => {
             print!("[");
